@@ -1,0 +1,42 @@
+[build-system]
+requires = ["setuptools>=68.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "pytest-ctrf-report"
+version = "0.1.0"
+description = "Zero-dependency pytest 8/9+ plugin emitting CTRF v0.0.4 JSON, drop-in pytest-json-report v1 compatible JSON, and OASIS SARIF 2.1.0 with xdist, rerunfailures, and stdout streaming support."
+readme = "README.md"
+license = "MIT"
+authors = [{ name = "vovanmix" }]
+requires-python = ">=3.10"
+dependencies = ["pytest>=8.0.0"]
+keywords = ["pytest", "ctrf", "json-report", "pytest-json-report", "sarif", "ci", "testing", "xdist"]
+classifiers = [
+  "Development Status :: 4 - Beta",
+  "Framework :: Pytest",
+  "Intended Audience :: Developers",
+  "Programming Language :: Python :: 3",
+  "Programming Language :: Python :: 3.10",
+  "Programming Language :: Python :: 3.11",
+  "Programming Language :: Python :: 3.12",
+  "Programming Language :: Python :: 3.13",
+  "Topic :: Software Development :: Testing",
+]
+
+[project.urls]
+Homepage = "https://github.com/vovanmix-oss/pytest-ctrf-report"
+Repository = "https://github.com/vovanmix-oss/pytest-ctrf-report"
+Issues = "https://github.com/vovanmix-oss/pytest-ctrf-report/issues"
+
+[project.entry-points.pytest11]
+ctrf_report = "pytest_ctrf_report.plugin"
+
+[project.scripts]
+pytest-ctrf-report = "pytest_ctrf_report.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+pytest_ctrf_report = ["py.typed"]
