@@ -191,3 +191,28 @@ def test_github_step_summary_written(pytester, tmp_path, monkeypatch):
     text = summary_file.read_text(encoding="utf-8")
     assert "<!-- vovanmix-oss:pytest-ctrf-report -->" in text
     assert "| 1 | 1 | 0 | 0 |" in text
+
+
+def test_json_v1_traceback_entries_and_parametrized_keywords(pytester, tmp_path):
+    out_json = tmp_path / "report.json"
+    pytester.makepyfile(
+        """
+        import pytest
+
+        def helper_boom():
+            raise ValueError("station feed offline")
+
+        @pytest.mark.parametrize("tag", ["bicing"])
+        def test_update(tag):
+            helper_boom()
+        """
+    )
+    res = pytester.runpytest("--json-report", f"--json-report-file={out_json}")
+    res.assert_outcomes(failed=1)
+    data = json.loads(out_json.read_text(encoding="utf-8"))
+    t = data["tests"][0]
+    assert t["keywords"][0] == "test_update[bicing]"
+    tb = t["call"]["traceback"]
+    assert isinstance(tb, list) and len(tb) >= 2
+    assert all({"path", "lineno", "message"} <= set(frame.keys()) for frame in tb)
+    assert "ValueError" in t["call"]["crash"]["message"]

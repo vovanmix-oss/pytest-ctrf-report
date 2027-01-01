@@ -181,7 +181,15 @@ class CtrfJsonReportPlugin:
                 "suite": "::".join(parts[:-1]) if len(parts) > 1 else file_part,
                 "name": parts[-1] if parts else report.nodeid,
                 "tags": meta.get("tags", []),
-                "keywords": meta.get("keywords", list(getattr(report, "keywords", {}).keys())),
+                "keywords": (
+                    meta["keywords"]
+                    if "keywords" in meta
+                    else (
+                        [parts[-1]] + [k for k in getattr(report, "keywords", {}).keys() if k != parts[-1]]
+                        if parts
+                        else list(getattr(report, "keywords", {}).keys())
+                    )
+                ),
                 "outcome": "passed",
                 "phases": {},
                 "rerun_phases": [],
@@ -216,6 +224,23 @@ class CtrfJsonReportPlugin:
                     "lineno": int(getattr(crash, "lineno", 0) or 0),
                     "message": str(getattr(crash, "message", "")),
                 }
+            reprtb = getattr(report.longrepr, "reprtraceback", None)
+            if reprtb is not None and getattr(reprtb, "reprentries", None):
+                tb_entries: list[dict[str, Any]] = []
+                for entry in reprtb.reprentries:
+                    loc = getattr(entry, "reprfileloc", None)
+                    if loc is not None:
+                        tb_entries.append(
+                            {
+                                "path": str(getattr(loc, "path", "")),
+                                "lineno": int(getattr(loc, "lineno", 0) or 0),
+                                "message": str(getattr(loc, "message", "")),
+                            }
+                        )
+                if tb_entries:
+                    phase_data["traceback"] = tb_entries
+            elif crash is not None:
+                phase_data["traceback"] = [dict(phase_data["crash"])]
 
         # Handle pytest-rerunfailures cleanly without clobbering retry history
         if report.outcome == "rerun":
@@ -404,6 +429,7 @@ class CtrfJsonReportPlugin:
                         p_copy.pop("log", None)
                     if "traceback" in omits:
                         p_copy.pop("longrepr", None)
+                        p_copy.pop("traceback", None)
                     v1_entry[phase_name] = p_copy
             if rec["rerun_phases"]:
                 v1_entry["rerun_phases"] = rec["rerun_phases"]
