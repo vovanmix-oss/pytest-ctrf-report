@@ -50,8 +50,12 @@ def ctrf_to_sarif(ctrf_report: dict[str, Any]) -> dict[str, Any]:
 
         msg = str(test.get("message") or test.get("trace") or f"Test failed: {test.get('name')}")
         file_path = _normalize_uri(str(test.get("filePath") or "tests"))
-        line = int(test.get("line") or 1)
-        if line < 1:
+        raw_line = test.get("line")
+        if isinstance(raw_line, int) and not isinstance(raw_line, bool):
+            line = max(1, raw_line)
+        elif isinstance(raw_line, str) and raw_line.strip().isdigit():
+            line = max(1, int(raw_line.strip()))
+        else:
             line = 1
 
         seed = f"{rule_id}:{test.get('name')}:{line}"

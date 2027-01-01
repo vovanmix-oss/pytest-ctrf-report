@@ -97,8 +97,9 @@ def validate_ctrf_report(data: Any) -> list[str]:
         errors.append("results.summary must be an object.")
     else:
         for req_key in ("tests", "passed", "failed", "pending", "skipped", "other", "start", "stop"):
-            if not isinstance(summary.get(req_key), int):
-                errors.append(f"results.summary.{req_key} must be an integer.")
+            val = summary.get(req_key)
+            if not isinstance(val, int) or isinstance(val, bool) or val < 0:
+                errors.append(f"results.summary.{req_key} must be a non-negative integer.")
     tests = results.get("tests")
     if not isinstance(tests, list):
         errors.append("results.tests must be a list.")
@@ -138,10 +139,12 @@ def merge_ctrf_reports(reports: list[dict[str, Any]], *, deduplicate: bool = Fal
                 tool_version = str(tool["version"])
         summ = res.get("summary", {})
         if isinstance(summ, dict):
-            if isinstance(summ.get("start"), int):
-                starts.append(summ["start"])
-            if isinstance(summ.get("stop"), int):
-                stops.append(summ["stop"])
+            st = summ.get("start")
+            if isinstance(st, int) and not isinstance(st, bool):
+                starts.append(st)
+            sp = summ.get("stop")
+            if isinstance(sp, int) and not isinstance(sp, bool):
+                stops.append(sp)
         env = res.get("environment")
         if isinstance(env, dict):
             for k, v in env.items():

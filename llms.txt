@@ -1,0 +1,15 @@
+# pytest-ctrf-report
+
+> Zero-dependency pytest plugin and CLI generating CTRF v0.0.4 JSON, drop-in pytest-json-report v1 JSON, OASIS SARIF 2.1.0 failure diagnostics, and GitHub Step Summaries with xdist and rerunfailures support.
+
+## Pytest Flags
+- `--ctrf-report <path|->`: Write CTRF v0.0.4 JSON report.
+- `--sarif-report <path>`: Write OASIS SARIF 2.1.0 failure report.
+- `--ctrf-github-summary`: Append Markdown summary to `$GITHUB_STEP_SUMMARY`.
+- `--json-report`, `--json-report-file`, `--json-report-summary`, `--json-report-omit`: Drop-in `pytest-json-report` v1 compatibility.
+
+## CLI (`pytest-ctrf-report`)
+- `pytest-ctrf-report merge <shards...> [-o <out.json|->] [--deduplicate] [--json]`
+- `pytest-ctrf-report validate <report.json> [--json]`
+- `pytest-ctrf-report to-sarif <report.json> [-o <out.sarif|->]`
+- Exit codes: `0` success/valid, `1` validation failure, `2` usage/file/JSON error.
