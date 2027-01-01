@@ -61,6 +61,13 @@ def pytest_addoption(parser: pytest.Parser) -> None:
         default=None,
         help="Write OASIS SARIF 2.1.0 test failure report to path.",
     )
+    group.addoption(
+        "--ctrf-github-summary",
+        action="store_true",
+        dest="ctrf_github_summary",
+        default=False,
+        help="Append CTRF Markdown test summary to $GITHUB_STEP_SUMMARY.",
+    )
     # Drop-in pytest-json-report v1 options (guard if legacy plugin not loaded)
     try:
         group.addoption(
@@ -419,6 +426,29 @@ class CtrfJsonReportPlugin:
         if sarif_target:
             sarif_payload = ctrf_to_sarif(ctrf_payload)
             self._write_output(str(sarif_target), sarif_payload)
+
+        gh_summary_path = os.environ.get("GITHUB_STEP_SUMMARY")
+        if gh_summary_path and (
+            self.config.getoption("ctrf_github_summary")
+            or ctrf_target
+            or sarif_target
+            or self.config.getoption("json_report")
+        ):
+            s = ctrf_payload["results"]["summary"]
+            md_lines = [
+                "<!-- vovanmix-oss:pytest-ctrf-report -->",
+                "### Pytest CTRF Summary (`pytest-ctrf-report`)",
+                "",
+                "| Total | Passed | Failed | Skipped | Duration |",
+                "| ---: | ---: | ---: | ---: | ---: |",
+                f"| {s['tests']} | {s['passed']} | {s['failed']} | {s['skipped']} | {(s['stop'] - s['start']) / 1000:.2f}s |",
+                "",
+            ]
+            try:
+                with open(gh_summary_path, "a", encoding="utf-8") as fh:
+                    fh.write("\n".join(md_lines) + "\n")
+            except OSError:
+                pass
 
         if self.config.getoption("json_report"):
             v1_payload: dict[str, Any] = {

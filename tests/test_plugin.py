@@ -180,3 +180,14 @@ def test_cli_merge_validate_and_to_sarif(tmp_path: pathlib.Path) -> None:
     s = json.loads(sarif_out.read_text(encoding="utf-8"))
     assert len(s["runs"][0]["results"]) == 1
     assert s["runs"][0]["results"][0]["locations"][0]["physicalLocation"]["region"]["startLine"] == 22
+
+
+def test_github_step_summary_written(pytester, tmp_path, monkeypatch):
+    summary_file = tmp_path / "step_summary.md"
+    monkeypatch.setenv("GITHUB_STEP_SUMMARY", str(summary_file))
+    pytester.makepyfile("def test_ok(): assert 1 + 1 == 2\n")
+    res = pytester.runpytest("--json-report", f"--json-report-file={tmp_path / 'out.json'}")
+    res.assert_outcomes(passed=1)
+    text = summary_file.read_text(encoding="utf-8")
+    assert "<!-- vovanmix-oss:pytest-ctrf-report -->" in text
+    assert "| 1 | 1 | 0 | 0 |" in text
