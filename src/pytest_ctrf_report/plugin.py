@@ -221,10 +221,13 @@ class CtrfJsonReportPlugin:
         # Compute aggregate outcome matching pytest semantics (including xfail/xpass)
         wasxfail = hasattr(report, "wasxfail")
         if report.failed:
-            if report.when != "call" and rec["outcome"] != "failed":
+            if wasxfail:
+                rec["strict_xpass"] = True
+                rec["outcome"] = "xpassed"
+            elif report.when != "call" and rec["outcome"] != "failed":
                 rec["outcome"] = "error" if report.when in ("setup", "teardown") else "failed"
             else:
-                rec["outcome"] = "xpassed" if wasxfail else "failed"
+                rec["outcome"] = "failed"
         elif report.skipped:
             rec["outcome"] = "xfailed" if wasxfail else "skipped"
         elif report.passed and report.when == "call":
@@ -310,7 +313,9 @@ class CtrfJsonReportPlugin:
             total_dur_s = sum(float(p.get("duration", 0.0)) for p in phases.values())
             flaky = bool(rec["reruns"] > 0 and outcome in ("passed", "xpassed"))
 
-            if outcome in ("passed", "xpassed"):
+            if outcome == "xpassed" and rec.get("strict_xpass"):
+                ctrf_status = "failed"
+            elif outcome in ("passed", "xpassed"):
                 ctrf_status = "passed"
             elif outcome in ("failed", "error"):
                 ctrf_status = "failed"
@@ -326,7 +331,17 @@ class CtrfJsonReportPlugin:
             stdout_lines = [p["stdout"] for p in phases.values() if p.get("stdout")]
             stderr_lines = [p["stderr"] for p in phases.values() if p.get("stderr")]
 
-            extra = self.extra_by_nodeid.get(nodeid, {})
+            extra = dict(self.extra_by_nodeid.get(nodeid, {}))
+            raw_uprops = rec.get("user_properties") or []
+            clean_uprops: list[dict[str, Any]] = []
+            for prop in raw_uprops:
+                if isinstance(prop, dict) and "__ctrf_extra__" in prop and isinstance(prop["__ctrf_extra__"], dict):
+                    extra = {**prop["__ctrf_extra__"], **extra}
+                    rem = {k: v for k, v in prop.items() if k != "__ctrf_extra__"}
+                    if rem:
+                        clean_uprops.append(rem)
+                else:
+                    clean_uprops.append(prop)
 
             ctrf_entry: dict[str, Any] = {
                 "name": nodeid,
@@ -351,10 +366,10 @@ class CtrfJsonReportPlugin:
                 ctrf_entry["stdout"] = stdout_lines
             if stderr_lines:
                 ctrf_entry["stderr"] = stderr_lines
-            if extra or rec["user_properties"]:
+            if extra or clean_uprops:
                 ctrf_entry["extra"] = {
                     **extra,
-                    **({"userProperties": rec["user_properties"]} if rec["user_properties"] else {}),
+                    **({"userProperties": clean_uprops} if clean_uprops else {}),
                 }
             ctrf_tests.append(ctrf_entry)
 
@@ -368,8 +383,8 @@ class CtrfJsonReportPlugin:
             }
             if "keywords" not in omits:
                 v1_entry["keywords"] = rec["keywords"]
-            if rec["user_properties"]:
-                v1_entry["user_properties"] = rec["user_properties"]
+            if clean_uprops:
+                v1_entry["user_properties"] = clean_uprops
             if extra:
                 v1_entry["metadata"] = extra
             for phase_name in ("setup", "call", "teardown"):

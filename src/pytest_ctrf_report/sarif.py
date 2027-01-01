@@ -37,13 +37,13 @@ def ctrf_to_sarif(ctrf_report: dict[str, Any]) -> dict[str, Any]:
             suite_str = "::".join(str(s) for s in suite)
         else:
             suite_str = str(suite)
-        rule_id = f"pytest/{suite_str}"
+        rule_id = "pytest/test-failure"
         if rule_id not in rules_by_id:
             rules_by_id[rule_id] = len(rules)
             rules.append(
                 {
                     "id": rule_id,
-                    "shortDescription": {"text": f"Pytest failure in {suite_str}"},
+                    "shortDescription": {"text": "Pytest test assertion or execution failure"},
                     "defaultConfiguration": {"level": "error"},
                 }
             )
@@ -71,6 +71,7 @@ def ctrf_to_sarif(ctrf_report: dict[str, Any]) -> dict[str, Any]:
                     }
                 ],
                 "partialFingerprints": {"primaryLocationLineHash": fp},
+                "properties": {"suite": suite_str, "testName": str(test.get("name") or "")},
             }
         )
 

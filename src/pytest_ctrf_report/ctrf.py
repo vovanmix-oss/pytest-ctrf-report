@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import math
+
 import datetime
 import uuid
 from typing import Any
@@ -110,12 +112,12 @@ def validate_ctrf_report(data: Any) -> list[str]:
                 errors.append(f"results.tests[{idx}].name must be a non-empty string.")
             if t.get("status") not in valid_statuses:
                 errors.append(f"results.tests[{idx}].status invalid: {t.get('status')!r}.")
-            if not isinstance(t.get("duration"), (int, float)) or t["duration"] < 0:
+            if not (isinstance(t.get("duration"), (int, float)) and not isinstance(t.get("duration"), bool) and math.isfinite(float(t.get("duration")))) or t["duration"] < 0:
                 errors.append(f"results.tests[{idx}].duration must be a non-negative number.")
     return errors
 
 
-def merge_ctrf_reports(reports: list[dict[str, Any]]) -> dict[str, Any]:
+def merge_ctrf_reports(reports: list[dict[str, Any]], *, deduplicate: bool = False) -> dict[str, Any]:
     if not reports:
         return build_ctrf_report(start_ms=0, stop_ms=0, tests=[])
     merged_tests: list[dict[str, Any]] = []
@@ -146,7 +148,13 @@ def merge_ctrf_reports(reports: list[dict[str, Any]]) -> dict[str, Any]:
                 merged_env.setdefault(k, v)
         tests = res.get("tests", [])
         if isinstance(tests, list):
-            merged_tests.extend(t for t in tests if isinstance(t, dict))
+            for item in (t for t in tests if isinstance(t, dict)):
+                if deduplicate:
+                    existing_idx = next((idx for idx, x in enumerate(merged_tests) if x.get("name") == item.get("name")), None)
+                    if existing_idx is not None:
+                        merged_tests[existing_idx] = item
+                        continue
+                merged_tests.append(item)
 
     return build_ctrf_report(
         tool_name=tool_name,
