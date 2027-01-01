@@ -202,7 +202,7 @@ def test_json_v1_traceback_entries_and_parametrized_keywords(pytester, tmp_path)
         def helper_boom():
             raise ValueError("station feed offline")
 
-        @pytest.mark.parametrize("tag", ["bicing"])
+        @pytest.mark.parametrize("tag", ["aksu.Aksu::aral"])
         def test_update(tag):
             helper_boom()
         """
@@ -211,7 +211,7 @@ def test_json_v1_traceback_entries_and_parametrized_keywords(pytester, tmp_path)
     res.assert_outcomes(failed=1)
     data = json.loads(out_json.read_text(encoding="utf-8"))
     t = data["tests"][0]
-    assert t["keywords"][0] == "test_update[bicing]"
+    assert t["keywords"][0] == "test_update[aksu.Aksu::aral]"
     tb = t["call"]["traceback"]
     assert isinstance(tb, list) and len(tb) >= 2
     assert all({"path", "lineno", "message"} <= set(frame.keys()) for frame in tb)

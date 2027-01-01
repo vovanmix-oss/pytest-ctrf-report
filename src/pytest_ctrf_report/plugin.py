@@ -132,7 +132,7 @@ class CtrfJsonReportPlugin:
                 "line": (int(lineno) + 1) if isinstance(lineno, int) else 1,
                 "domain": str(domain),
                 "tags": sorted(set(tags)),
-                "keywords": list(item.keywords.keys()),
+                "keywords": [item.name] + [k for k in item.keywords.keys() if k != item.name],
             }
 
     def pytest_collectreport(self, report: pytest.CollectReport) -> None:
@@ -171,7 +171,12 @@ class CtrfJsonReportPlugin:
         now = time.time()
         if rec is None:
             meta = self.item_meta.get(report.nodeid, {})
-            parts = report.nodeid.split("::")
+            bracket_idx = report.nodeid.find("[")
+            if bracket_idx != -1:
+                parts = report.nodeid[:bracket_idx].split("::")
+                parts[-1] = parts[-1] + report.nodeid[bracket_idx:]
+            else:
+                parts = report.nodeid.split("::")
             file_part = parts[0].replace("\\", "/")
             line_no = report.location[1] + 1 if isinstance(report.location[1], int) else meta.get("line", 1)
             rec = {

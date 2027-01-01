@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "pytest-ctrf-report"
-version = "0.1.2"
+version = "0.1.3"
 description = "Zero-dependency pytest 8/9+ plugin emitting CTRF v0.0.4 JSON, drop-in pytest-json-report v1 compatible JSON, and OASIS SARIF 2.1.0 with xdist, rerunfailures, and stdout streaming support."
 readme = "README.md"
 license = "MIT"
