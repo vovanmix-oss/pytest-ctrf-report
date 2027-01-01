@@ -188,7 +188,7 @@ class CtrfJsonReportPlugin:
         rec["stop"] = now
         if getattr(report, "user_properties", None):
             props = [{str(k): v} for k, v in report.user_properties]
-            clean_uprops = props
+            rec["user_properties"] = props
 
         phase_data: dict[str, Any] = {
             "duration": float(getattr(report, "duration", 0.0)),
@@ -332,9 +332,16 @@ class CtrfJsonReportPlugin:
             stderr_lines = [p["stderr"] for p in phases.values() if p.get("stderr")]
 
             extra = dict(self.extra_by_nodeid.get(nodeid, {}))
-            clean_uprops = dict(clean_uprops)
-            if "__ctrf_extra__" in clean_uprops and isinstance(clean_uprops["__ctrf_extra__"], dict):
-                extra = {**clean_uprops.pop("__ctrf_extra__"), **extra}
+            raw_uprops = rec.get("user_properties") or []
+            clean_uprops: list[dict[str, Any]] = []
+            for prop in raw_uprops:
+                if isinstance(prop, dict) and "__ctrf_extra__" in prop and isinstance(prop["__ctrf_extra__"], dict):
+                    extra = {**prop["__ctrf_extra__"], **extra}
+                    rem = {k: v for k, v in prop.items() if k != "__ctrf_extra__"}
+                    if rem:
+                        clean_uprops.append(rem)
+                else:
+                    clean_uprops.append(prop)
 
             ctrf_entry: dict[str, Any] = {
                 "name": nodeid,
