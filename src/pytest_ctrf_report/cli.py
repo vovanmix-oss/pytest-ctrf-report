@@ -42,7 +42,7 @@ def run_cli(argv: list[str] | None = None) -> int:
 
     parser = argparse.ArgumentParser(
         prog="pytest-ctrf-report",
-        description="Merge, validate, and convert CTRF v0.0.4 test reports.",
+        description="Merge, validate, and convert CTRF v1.0.0 test reports.",
     )
     sub = parser.add_subparsers(dest="cmd", required=True)
 
@@ -52,7 +52,7 @@ def run_cli(argv: list[str] | None = None) -> int:
     p_merge.add_argument("--deduplicate", action="store_true", help="Keep only the latest entry per test name")
     p_merge.add_argument("--json", action="store_true", dest="as_json", help="Emit JSON status to stdout when writing to file")
 
-    p_val = sub.add_parser("validate", help="Validate a CTRF v0.0.4 JSON report")
+    p_val = sub.add_parser("validate", help="Validate a CTRF v1.0.0 JSON report")
     p_val.add_argument("input", help="Input CTRF JSON file")
     p_val.add_argument("--json", action="store_true", dest="as_json", help="Emit machine-readable validation JSON")
 

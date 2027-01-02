@@ -1,5 +1,6 @@
 import json
 import pathlib
+from pytest_ctrf_report import CTRF_SPEC_VERSION, __version__, build_ctrf_report
 from pytest_ctrf_report.ctrf import merge_ctrf_reports, validate_ctrf_report
 from pytest_ctrf_report.sarif import ctrf_to_sarif
 from pytest_ctrf_report.cli import run_cli
@@ -93,3 +94,21 @@ def test_cli_validate_json_and_exit_code_2(tmp_path: pathlib.Path, capsys) -> No
     assert run_cli(["validate", str(valid), "--json"]) == 0
     out = json.loads(capsys.readouterr().out)
     assert out == {"valid": True, "errors": []}
+
+
+def test_ctrf_1_0_0_spec_version_and_legacy_0_0_4_compat() -> None:
+    assert __version__ == "0.1.6"
+    assert CTRF_SPEC_VERSION == "1.0.0"
+    fresh = build_ctrf_report(
+        start_ms=10,
+        stop_ms=25,
+        tests=[{"name": "t1", "status": "passed", "duration": 15}],
+    )
+    assert fresh["specVersion"] == "1.0.0"
+    assert validate_ctrf_report(fresh) == []
+
+    legacy = dict(fresh, specVersion="0.0.4")
+    assert validate_ctrf_report(legacy) == []
+    merged = merge_ctrf_reports([legacy, fresh], deduplicate=True)
+    assert merged["specVersion"] == "1.0.0"
+    assert validate_ctrf_report(merged) == []

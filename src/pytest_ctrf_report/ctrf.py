@@ -5,7 +5,7 @@ import math
 import uuid
 from typing import Any, TypeGuard
 
-CTRF_SPEC_VERSION = "0.0.4"
+CTRF_SPEC_VERSION = "1.0.0"
 _STATUS_KEYS = ("passed", "failed", "pending", "skipped", "other")
 
 

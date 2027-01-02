@@ -1,12 +1,12 @@
 # pytest-ctrf-report
 
-> Zero-dependency pytest plugin and CLI generating CTRF v0.0.4 JSON, drop-in pytest-json-report v1 JSON, OASIS SARIF 2.1.0 failure/collection-error diagnostics, and GitHub Step Summaries with xdist and rerunfailures support.
+> Zero-dependency pytest 8/9+ plugin and CLI providing drop-in pytest-json-report v1 migration, OASIS SARIF 2.1.0 failure/collection-error diagnostics, CTRF v1.0.0 JSON reporting, and GitHub Step Summaries with xdist and rerunfailures support.
 
 ## Pytest Flags
-- `--ctrf-report <path|->`: Write CTRF v0.0.4 JSON report.
-- `--sarif-report <path|->`: Write OASIS SARIF 2.1.0 failure & collection-error report.
-- `--ctrf-github-summary` / `--no-ctrf-github-summary`: Append (or suppress) Markdown summary to `$GITHUB_STEP_SUMMARY` (auto-enabled when `$GITHUB_STEP_SUMMARY` is set alongside `--ctrf-report`, `--sarif-report`, or `--json-report`).
 - `--json-report`, `--json-report-file`, `--json-report-summary`, `--json-report-omit`: Drop-in `pytest-json-report` v1 compatibility.
+- `--sarif-report <path|->`: Write OASIS SARIF 2.1.0 failure & collection-error report.
+- `--ctrf-report <path|->`: Write CTRF v1.0.0 JSON report.
+- `--ctrf-github-summary` / `--no-ctrf-github-summary`: Append (or suppress) Markdown summary to `$GITHUB_STEP_SUMMARY` (auto-enabled when `$GITHUB_STEP_SUMMARY` is set alongside `--ctrf-report`, `--sarif-report`, or `--json-report`).
 
 ## CLI (`pytest-ctrf-report`)
 - `pytest-ctrf-report merge <shards...> [-o <out.json|->] [--deduplicate] [--json]`
