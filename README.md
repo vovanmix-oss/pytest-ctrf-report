@@ -8,7 +8,7 @@ Zero-dependency `pytest` 8/9+ test reporting plugin and CLI emitting:
    - Captures session-level `record_testsuite_property` and test-level `record_property`.
    - Tracks `pytest-rerunfailures` (`outcome == "rerun"`) retry counts and `flaky` status without clobbering retry history.
    - Aggregates cleanly on `pytest-xdist` controller nodes without partial worker overwrites.
-3. **OASIS SARIF 2.1.0 Failure Diagnostics** (`--sarif-report=pytest.sarif`) for GitHub Code Scanning and PR gates, plus **GitHub Actions Step Summaries** (`--ctrf-github-summary`).
+3. **OASIS SARIF 2.1.0 Failure & Collection-Error Diagnostics** (`--sarif-report=pytest.sarif`) for GitHub Code Scanning and PR gates, plus **GitHub Actions Step Summaries** (auto-emitted to `$GITHUB_STEP_SUMMARY` whenever a report flag or `--ctrf-github-summary` is active; opt out with `--no-ctrf-github-summary`).
 
 ## Installation & Pytest Usage
 
@@ -26,17 +26,17 @@ pytest --json-report --json-report-file=- -q
 ## CLI (`pytest-ctrf-report`)
 
 ```bash
-# Merge sharded CI matrix CTRF reports (with optional test-name deduplication)
+# Merge sharded CI matrix CTRF reports (with O(N) suite+name deduplication)
 pytest-ctrf-report merge shard-1.json shard-2.json -o merged-ctrf.json --deduplicate --json
 
-# Validate CTRF v0.0.4 schema & non-negative integer invariants
+# Validate CTRF v0.0.4 schema, summary sum/length parity & non-negative integer invariants
 pytest-ctrf-report validate merged-ctrf.json --json
 
-# Convert CTRF failures to OASIS SARIF 2.1.0
-pytest-ctrf-report to-sarif merged-ctrf.json -o results.sarif
+# Convert CTRF failures & collection errors to OASIS SARIF 2.1.0
+pytest-ctrf-report to-sarif merged-ctrf.json -o results.sarif --json
 ```
 
-Exit codes: `0` valid/success, `1` CTRF validation errors, `2` CLI usage, missing file, or malformed JSON error.
+Exit codes: `0` valid/success, `1` CTRF validation errors, `2` CLI usage, missing file, or malformed JSON error (emits structured JSON error on stdout when `--json` is passed).
 
 ## License
 

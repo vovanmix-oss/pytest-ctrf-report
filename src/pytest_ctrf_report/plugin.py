@@ -8,15 +8,21 @@ import re
 import sys
 import time
 import warnings
+from collections.abc import Callable
 from typing import Any
 
 import pytest
 
-from . import __version__
 from .ctrf import build_ctrf_report
 from .sarif import ctrf_to_sarif
 
 _TAG_MARKER_RE = re.compile(r"^[A-Za-z0-9_.-]+$")
+
+
+def _safe_one_based_lineno(raw_zero_based: Any, fallback: int = 1) -> int:
+    if isinstance(raw_zero_based, int) and not isinstance(raw_zero_based, bool):
+        return max(1, raw_zero_based + 1)
+    return max(1, fallback)
 
 
 def _extract_pytest_metadata(config: pytest.Config) -> dict[str, Any]:
@@ -45,61 +51,80 @@ def pytest_addhooks(pluginmanager: pytest.PytestPluginManager) -> None:
     pluginmanager.add_hookspecs(JsonReportHooks)
 
 
+def _safe_addoption(group: Any, *args: Any, **kwargs: Any) -> None:
+    try:
+        group.addoption(*args, **kwargs)
+    except ValueError:
+        pass
+
+
 def pytest_addoption(parser: pytest.Parser) -> None:
     group = parser.getgroup("ctrf-report", "CTRF, JSON v1, and SARIF test reporting")
-    group.addoption(
+    _safe_addoption(
+        group,
         "--ctrf-report",
         action="store",
         dest="ctrf_report_file",
         default=None,
         help="Write CTRF v0.0.4 JSON report to path (use '-' for stdout).",
     )
-    group.addoption(
+    _safe_addoption(
+        group,
         "--sarif-report",
         action="store",
         dest="sarif_report_file",
         default=None,
-        help="Write OASIS SARIF 2.1.0 test failure report to path.",
+        help="Write OASIS SARIF 2.1.0 test failure report to path (use '-' for stdout).",
     )
-    group.addoption(
+    _safe_addoption(
+        group,
         "--ctrf-github-summary",
         action="store_true",
         dest="ctrf_github_summary",
         default=False,
         help="Append CTRF Markdown test summary to $GITHUB_STEP_SUMMARY.",
     )
-    # Drop-in pytest-json-report v1 options (guard if legacy plugin not loaded)
-    try:
-        group.addoption(
-            "--json-report",
-            action="store_true",
-            dest="json_report",
-            default=False,
-            help="Create JSON v1 test report (pytest-json-report compatible).",
-        )
-        group.addoption(
-            "--json-report-file",
-            action="store",
-            dest="json_report_file",
-            default=".report.json",
-            help="Target path for JSON v1 report (use '-' for stdout).",
-        )
-        group.addoption(
-            "--json-report-summary",
-            action="store_true",
-            dest="json_report_summary",
-            default=False,
-            help="Only emit summary section in JSON v1 report.",
-        )
-        group.addoption(
-            "--json-report-omit",
-            action="append",
-            dest="json_report_omit",
-            default=[],
-            help="Sections to omit in JSON v1 report (collectors, log, traceback, streams, warnings, keywords).",
-        )
-    except ValueError:
-        pass
+    _safe_addoption(
+        group,
+        "--no-ctrf-github-summary",
+        action="store_true",
+        dest="no_ctrf_github_summary",
+        default=False,
+        help="Disable automatic $GITHUB_STEP_SUMMARY Markdown table emission.",
+    )
+    # Drop-in pytest-json-report v1 options (isolated per option if legacy plugin is co-installed)
+    _safe_addoption(
+        group,
+        "--json-report",
+        action="store_true",
+        dest="json_report",
+        default=False,
+        help="Create JSON v1 test report (pytest-json-report compatible).",
+    )
+    _safe_addoption(
+        group,
+        "--json-report-file",
+        action="store",
+        dest="json_report_file",
+        default=".report.json",
+        help="Target path for JSON v1 report (use '-' for stdout).",
+    )
+    _safe_addoption(
+        group,
+        "--json-report-summary",
+        action="store_true",
+        dest="json_report_summary",
+        default=False,
+        help="Only emit summary section in JSON v1 report.",
+    )
+    _safe_addoption(
+        group,
+        "--json-report-omit",
+        action="append",
+        dest="json_report_omit",
+        default=[],
+        help="Sections to omit in JSON v1 report (collectors, log, traceback, streams, warnings, keywords).",
+    )
 
 
 class CtrfJsonReportPlugin:
@@ -108,6 +133,7 @@ class CtrfJsonReportPlugin:
         self.start_time: float = time.time()
         self.tests_by_nodeid: dict[str, dict[str, Any]] = {}
         self.collectors: list[dict[str, Any]] = []
+        self.collection_errors: list[dict[str, Any]] = []
         self.warnings_list: list[dict[str, Any]] = []
         self.extra_by_nodeid: dict[str, dict[str, Any]] = {}
         self.item_meta: dict[str, dict[str, Any]] = {}
@@ -129,7 +155,7 @@ class CtrfJsonReportPlugin:
             fspath, lineno, domain = item.location
             self.item_meta[item.nodeid] = {
                 "filePath": str(fspath).replace("\\", "/"),
-                "line": (int(lineno) + 1) if isinstance(lineno, int) else 1,
+                "line": _safe_one_based_lineno(lineno, 1),
                 "domain": str(domain),
                 "tags": sorted(set(tags)),
                 "keywords": [item.name] + [k for k in item.keywords.keys() if k != item.name],
@@ -144,8 +170,10 @@ class CtrfJsonReportPlugin:
                 for x in getattr(report, "result", [])
             ],
         }
-        if report.failed and report.longrepr:
-            entry["longrepr"] = str(report.longrepr)
+        if report.failed:
+            longrepr_text = str(report.longrepr) if report.longrepr else f"Collection failed: {report.nodeid}"
+            entry["longrepr"] = longrepr_text
+            self.collection_errors.append({"nodeid": report.nodeid, "longrepr": longrepr_text})
         self.collectors.append(entry)
 
     def pytest_warning_recorded(
@@ -178,7 +206,7 @@ class CtrfJsonReportPlugin:
             else:
                 parts = report.nodeid.split("::")
             file_part = parts[0].replace("\\", "/")
-            line_no = report.location[1] + 1 if isinstance(report.location[1], int) else meta.get("line", 1)
+            line_no = _safe_one_based_lineno(report.location[1], int(meta.get("line", 1)))
             rec = {
                 "nodeid": report.nodeid,
                 "lineno": line_no,
@@ -248,14 +276,14 @@ class CtrfJsonReportPlugin:
                 phase_data["traceback"] = [dict(phase_data["crash"])]
 
         # Handle pytest-rerunfailures cleanly without clobbering retry history
-        if report.outcome == "rerun":
+        if str(report.outcome) == "rerun":
             rec["reruns"] += 1
             rec["rerun_phases"].append({"when": report.when, **phase_data})
             return
 
         rec["phases"][report.when] = phase_data
 
-        # Compute aggregate outcome matching pytest semantics (including xfail/xpass)
+        # Compute aggregate outcome matching pytest semantics (never overwrite prior failure/error with teardown skip!)
         wasxfail = hasattr(report, "wasxfail")
         if report.failed:
             if wasxfail:
@@ -266,19 +294,18 @@ class CtrfJsonReportPlugin:
             else:
                 rec["outcome"] = "failed"
         elif report.skipped:
-            rec["outcome"] = "xfailed" if wasxfail else "skipped"
+            if rec["outcome"] not in ("failed", "error") and not rec.get("strict_xpass"):
+                rec["outcome"] = "xfailed" if wasxfail else "skipped"
         elif report.passed and report.when == "call":
             if rec["outcome"] not in ("failed", "error"):
                 rec["outcome"] = "xpassed" if wasxfail else "passed"
 
-    def _collect_testsuite_properties(self, session: pytest.Session) -> dict[str, Any]:
-        # pytest's built-in junitxml / record_testsuite_property stores props on config or stash
+    def _collect_testsuite_properties(self) -> dict[str, Any]:
         props: dict[str, Any] = {}
         raw_xml = getattr(self.config, "_xml", None)
         if raw_xml is not None and hasattr(raw_xml, "global_properties"):
             for k, v in getattr(raw_xml, "global_properties", []):
                 props[str(k)] = v
-        # Also inspect pluginmanager for record_testsuite_property closures / stash
         custom = getattr(self.config, "_ctrf_testsuite_properties", None)
         if isinstance(custom, list):
             for k, v in custom:
@@ -286,8 +313,7 @@ class CtrfJsonReportPlugin:
         return props
 
     @pytest.fixture(scope="session")
-    def record_testsuite_property(self, request: pytest.FixtureRequest):  # type: ignore[no-untyped-def]
-        # Ensures record_testsuite_property always records into our report even without --junitxml!
+    def record_testsuite_property(self, request: pytest.FixtureRequest) -> Callable[[str, object], None]:
         store: list[tuple[str, Any]] = getattr(request.config, "_ctrf_testsuite_properties", [])
         setattr(request.config, "_ctrf_testsuite_properties", store)
 
@@ -307,7 +333,7 @@ class CtrfJsonReportPlugin:
         stop_time = time.time()
         duration_s = max(0.0, stop_time - self.start_time)
         metadata = _extract_pytest_metadata(self.config)
-        suite_props = self._collect_testsuite_properties(session)
+        suite_props = self._collect_testsuite_properties()
 
         env_info: dict[str, Any] = {
             "testRunnerName": "pytest",
@@ -335,8 +361,8 @@ class CtrfJsonReportPlugin:
             "collected": int(getattr(session, "testscollected", len(self.tests_by_nodeid))),
         }
 
-        omits = set()
-        for item in self.config.getoption("json_report_omit") or []:
+        omits: set[str] = set()
+        for item in self.config.getoption("json_report_omit", default=[]) or []:
             for sub in str(item).split(","):
                 if sub.strip():
                     omits.add(sub.strip())
@@ -348,7 +374,7 @@ class CtrfJsonReportPlugin:
 
             phases = rec["phases"]
             total_dur_s = sum(float(p.get("duration", 0.0)) for p in phases.values())
-            flaky = bool(rec["reruns"] > 0 and outcome in ("passed", "xpassed"))
+            flaky = bool(rec["reruns"] > 0 and outcome in ("passed", "xpassed") and not rec.get("strict_xpass"))
 
             if outcome == "xpassed" and rec.get("strict_xpass"):
                 ctrf_status = "failed"
@@ -361,7 +387,15 @@ class CtrfJsonReportPlugin:
             else:
                 ctrf_status = "other"
 
-            fail_phase = phases.get("call") or phases.get("setup") or phases.get("teardown") or {}
+            # Select the actual failed phase so teardown failures retain their exception message & traceback!
+            fail_phase: dict[str, Any] = next(
+                (
+                    phases[k]
+                    for k in ("call", "setup", "teardown")
+                    if k in phases and phases[k].get("outcome") == "failed"
+                ),
+                {},
+            )
             crash = fail_phase.get("crash") or {}
             message = crash.get("message")
             trace = fail_phase.get("longrepr")
@@ -440,6 +474,9 @@ class CtrfJsonReportPlugin:
                 v1_entry["rerun_phases"] = rec["rerun_phases"]
             v1_tests.append(v1_entry)
 
+        ctrf_extra: dict[str, Any] | None = (
+            {"collectionErrors": list(self.collection_errors)} if self.collection_errors else None
+        )
         ctrf_payload = build_ctrf_report(
             tool_name="pytest",
             tool_version=pytest.__version__,
@@ -447,23 +484,30 @@ class CtrfJsonReportPlugin:
             stop_ms=int(stop_time * 1000),
             tests=ctrf_tests,
             environment=env_info,
+            extra=ctrf_extra,
         )
 
-        ctrf_target = self.config.getoption("ctrf_report_file")
+        ctrf_target = self.config.getoption("ctrf_report_file", default=None)
         if ctrf_target:
             self._write_output(str(ctrf_target), ctrf_payload)
 
-        sarif_target = self.config.getoption("sarif_report_file")
+        sarif_target = self.config.getoption("sarif_report_file", default=None)
         if sarif_target:
             sarif_payload = ctrf_to_sarif(ctrf_payload)
             self._write_output(str(sarif_target), sarif_payload)
 
         gh_summary_path = os.environ.get("GITHUB_STEP_SUMMARY")
-        if gh_summary_path and (
-            self.config.getoption("ctrf_github_summary")
-            or ctrf_target
-            or sarif_target
-            or self.config.getoption("json_report")
+        no_gh_summary = bool(self.config.getoption("no_ctrf_github_summary", default=False))
+        json_report_enabled = bool(self.config.getoption("json_report", default=False))
+        if (
+            gh_summary_path
+            and not no_gh_summary
+            and (
+                bool(self.config.getoption("ctrf_github_summary", default=False))
+                or bool(ctrf_target)
+                or bool(sarif_target)
+                or json_report_enabled
+            )
         ):
             s = ctrf_payload["results"]["summary"]
             md_lines = [
@@ -481,7 +525,7 @@ class CtrfJsonReportPlugin:
             except OSError:
                 pass
 
-        if self.config.getoption("json_report"):
+        if json_report_enabled:
             v1_payload: dict[str, Any] = {
                 "created": stop_time,
                 "duration": round(duration_s, 6),
@@ -491,26 +535,17 @@ class CtrfJsonReportPlugin:
                 "testsuite_properties": suite_props,
                 "summary": {k: v for k, v in v1_summary.items() if v > 0 or k in ("total", "collected")},
             }
-            if not self.config.getoption("json_report_summary"):
+            if not self.config.getoption("json_report_summary", default=False):
                 if "collectors" not in omits:
                     v1_payload["collectors"] = self.collectors
                 v1_payload["tests"] = v1_tests
                 if "warnings" not in omits and self.warnings_list:
                     v1_payload["warnings"] = self.warnings_list
 
-            # Allow downstream hooks / conftest customization
             self.config.hook.pytest_json_modifyreport(json_report=v1_payload)
 
-            v1_target = str(self.config.getoption("json_report_file") or ".report.json")
+            v1_target = str(self.config.getoption("json_report_file", default=".report.json") or ".report.json")
             self._write_output(v1_target, v1_payload)
-
-    def _find_modify_hooks(self) -> list[Any]:
-        fns = []
-        for plugin in self.config.pluginmanager.get_plugins():
-            fn = getattr(plugin, "pytest_json_modifyreport", None)
-            if callable(fn):
-                fns.append(fn)
-        return fns
 
     @staticmethod
     def _write_output(target: str, payload: dict[str, Any]) -> None:

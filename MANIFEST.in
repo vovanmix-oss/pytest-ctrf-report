@@ -1,0 +1,9 @@
+include LICENSE
+include README.md
+include llms.txt
+include src/pytest_ctrf_report/py.typed
+include src/pytest_ctrf_report/llms.txt
+prune dist
+prune build
+prune htmlcov
+global-exclude *.py[cod] __pycache__ .coverage*

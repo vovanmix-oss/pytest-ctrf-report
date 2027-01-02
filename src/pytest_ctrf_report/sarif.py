@@ -1,8 +1,10 @@
 from __future__ import annotations
 
+import re
 from typing import Any
 
 SARIF_SCHEMA_URL = "https://docs.oasis-open.org/sarif/sarif/v2.1.0/errata01/os/schemas/sarif-schema-2.1.0.json"
+_WIN_DRIVE_RE = re.compile(r"^[A-Za-z]:/")
 
 
 def _fnv1a64_hex(data: str) -> str:
@@ -17,53 +19,71 @@ def _normalize_uri(path: str) -> str:
     uri = path.replace("\\", "/").strip()
     while uri.startswith("./"):
         uri = uri[2:]
-    return uri.lstrip("/")
+    if _WIN_DRIVE_RE.match(uri):
+        uri = uri[2:]
+    uri = uri.lstrip("/")
+    return uri or "tests"
+
+
+def _parse_positive_line(raw_line: Any) -> int:
+    if isinstance(raw_line, int) and not isinstance(raw_line, bool):
+        return max(1, raw_line)
+    if isinstance(raw_line, float) and raw_line.is_integer():
+        return max(1, int(raw_line))
+    if isinstance(raw_line, str) and raw_line.strip().lstrip("-").isdigit():
+        return max(1, int(raw_line.strip()))
+    return 1
 
 
 def ctrf_to_sarif(ctrf_report: dict[str, Any]) -> dict[str, Any]:
+    if not isinstance(ctrf_report, dict):
+        raise ValueError("Root CTRF payload must be a JSON object.")
     res = ctrf_report.get("results", {})
+    if not isinstance(res, dict):
+        raise ValueError("CTRF results must be a JSON object.")
     tool = res.get("tool", {})
+    if not isinstance(tool, dict):
+        tool = {}
     tests = res.get("tests", [])
+    if not isinstance(tests, list):
+        raise ValueError("CTRF results.tests must be a JSON array.")
+    extra = res.get("extra", {})
+    collection_errors = extra.get("collectionErrors", []) if isinstance(extra, dict) else []
 
     rules_by_id: dict[str, int] = {}
     rules: list[dict[str, Any]] = []
     sarif_results: list[dict[str, Any]] = []
 
-    for test in tests:
-        if test.get("status") != "failed":
-            continue
-        suite = test.get("suite") or "pytest"
-        if isinstance(suite, list):
-            suite_str = "::".join(str(s) for s in suite)
-        else:
-            suite_str = str(suite)
-        rule_id = "pytest/test-failure"
+    def ensure_rule(rule_id: str, description: str) -> int:
         if rule_id not in rules_by_id:
             rules_by_id[rule_id] = len(rules)
             rules.append(
                 {
                     "id": rule_id,
-                    "shortDescription": {"text": "Pytest test assertion or execution failure"},
+                    "shortDescription": {"text": description},
                     "defaultConfiguration": {"level": "error"},
                 }
             )
+        return rules_by_id[rule_id]
+
+    for test in tests:
+        if not isinstance(test, dict) or test.get("status") != "failed":
+            continue
+        suite = test.get("suite") or "pytest"
+        suite_str = "::".join(str(s) for s in suite) if isinstance(suite, list) else str(suite)
+        rule_id = "pytest/test-failure"
+        r_idx = ensure_rule(rule_id, "Pytest test assertion or execution failure")
 
         msg = str(test.get("message") or test.get("trace") or f"Test failed: {test.get('name')}")
         file_path = _normalize_uri(str(test.get("filePath") or "tests"))
-        raw_line = test.get("line")
-        if isinstance(raw_line, int) and not isinstance(raw_line, bool):
-            line = max(1, raw_line)
-        elif isinstance(raw_line, str) and raw_line.strip().isdigit():
-            line = max(1, int(raw_line.strip()))
-        else:
-            line = 1
+        line = _parse_positive_line(test.get("line"))
 
         seed = f"{rule_id}:{test.get('name')}:{line}"
         fp = f"{_fnv1a64_hex(seed)}:1"
         sarif_results.append(
             {
                 "ruleId": rule_id,
-                "ruleIndex": rules_by_id[rule_id],
+                "ruleIndex": r_idx,
                 "level": "error",
                 "message": {"text": msg},
                 "locations": [
@@ -78,6 +98,36 @@ def ctrf_to_sarif(ctrf_report: dict[str, Any]) -> dict[str, Any]:
                 "properties": {"suite": suite_str, "testName": str(test.get("name") or "")},
             }
         )
+
+    if isinstance(collection_errors, list):
+        for col_err in collection_errors:
+            if not isinstance(col_err, dict):
+                continue
+            rule_id = "pytest/collection-error"
+            r_idx = ensure_rule(rule_id, "Pytest test collection SyntaxError or ImportError")
+            nodeid = str(col_err.get("nodeid") or "tests")
+            file_path = _normalize_uri(nodeid.split("::")[0] or "tests")
+            line = _parse_positive_line(col_err.get("line"))
+            msg = str(col_err.get("longrepr") or f"Collection failed: {nodeid}")
+            fp = f"{_fnv1a64_hex(f'{rule_id}:{nodeid}:{line}')}:1"
+            sarif_results.append(
+                {
+                    "ruleId": rule_id,
+                    "ruleIndex": r_idx,
+                    "level": "error",
+                    "message": {"text": msg},
+                    "locations": [
+                        {
+                            "physicalLocation": {
+                                "artifactLocation": {"uri": file_path},
+                                "region": {"startLine": line},
+                            }
+                        }
+                    ],
+                    "partialFingerprints": {"primaryLocationLineHash": fp},
+                    "properties": {"nodeid": nodeid},
+                }
+            )
 
     return {
         "$schema": SARIF_SCHEMA_URL,

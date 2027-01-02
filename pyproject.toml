@@ -4,10 +4,10 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "pytest-ctrf-report"
-version = "0.1.4"
+version = "0.1.5"
 description = "Zero-dependency pytest 8/9+ plugin emitting CTRF v0.0.4 JSON, drop-in pytest-json-report v1 compatible JSON, and OASIS SARIF 2.1.0 with xdist, rerunfailures, and stdout streaming support."
 readme = "README.md"
-license = "MIT"
+license = { text = "MIT" }
 authors = [{ name = "vovanmix" }]
 requires-python = ">=3.10"
 dependencies = ["pytest>=8.0.0"]
@@ -39,4 +39,4 @@ pytest-ctrf-report = "pytest_ctrf_report.cli:main"
 where = ["src"]
 
 [tool.setuptools.package-data]
-pytest_ctrf_report = ["py.typed"]
+pytest_ctrf_report = ["py.typed", "llms.txt"]

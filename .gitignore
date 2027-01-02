@@ -1,8 +1,12 @@
 __pycache__/
 *.py[cod]
+*.egg-info/
 dist/
 build/
-*.egg-info/
 .pytest_cache/
-.report.json
-ctrf-report.json
+.mypy_cache/
+.coverage
+.coverage.*
+coverage.json
+htmlcov/
+.DS_Store
